@@ -2,7 +2,13 @@
 import streamlit as st
 import random
 import os
-import requests
+import math
+import tempfile
+import textwrap
+import numpy as np
+import imageio.v2 as imageio
+
+from PIL import Image, ImageDraw, ImageFont
 
 st.set_page_config(
     page_title="MOTIONIX AI Studio",
@@ -24,7 +30,6 @@ h1, h2, h3 {
 .stButton button {
     background: linear-gradient(90deg,#7657ff,#bd4cff);
     color: white;
-    border: none;
     border-radius: 10px;
     font-weight: bold;
     width: 100%;
@@ -32,17 +37,13 @@ h1, h2, h3 {
 </style>
 """, unsafe_allow_html=True)
 
-# ---------------- HEADER ----------------
-
 st.title("🎬 MOTIONIX")
 st.subheader("AI Video & Animation Studio")
-st.write("Create stories, characters, animations and cinematic video concepts.")
 
-# ---------------- SIDEBAR ----------------
+# ---------------- MENU ----------------
 
-st.sidebar.title("🎥 MOTIONIX MENU")
 page = st.sidebar.radio(
-    "Studio",
+    "🎥 MOTIONIX MENU",
     [
         "Home",
         "Story Generator",
@@ -53,30 +54,232 @@ page = st.sidebar.radio(
     ]
 )
 
-# ---------------- STORY LIBRARY ----------------
+# ---------------- VIDEO ENGINE ----------------
 
-story_ideas = {
-    "Comedy": [
-        "The Wrong Hero",
-        "The Unexpected Millionaire",
-        "My Pet Is Smarter Than Me"
-    ],
-    "Drama": [
-        "The Last Promise",
-        "One More Chance",
-        "A Letter From the Past"
-    ],
-    "Mystery": [
-        "The Shadow in the Rain",
-        "The Town Where Nobody Sleeps",
-        "The Secret Door"
-    ],
-    "Fantasy": [
-        "The Last Dragon",
-        "The Hidden Kingdom",
-        "The Boy Who Found Another World"
-    ]
-}
+def make_video(prompt, style, ratio, seconds):
+
+    sizes = {
+        "9:16": (480, 854),
+        "16:9": (854, 480),
+        "1:1": (640, 640)
+    }
+
+    width, height = sizes[ratio]
+    fps = 12
+    total_frames = seconds * fps
+
+    temp = tempfile.NamedTemporaryFile(
+        suffix=".mp4", delete=False
+    )
+    path = temp.name
+    temp.close()
+
+    try:
+        writer = imageio.get_writer(
+            path,
+            fps=fps,
+            codec="libx264",
+            quality=7,
+            macro_block_size=1
+        )
+
+        for frame_no in range(total_frames):
+
+            t = frame_no / fps
+
+            # Animated sky background
+            sky = np.zeros(
+                (height, width, 3), dtype=np.uint8
+            )
+
+            for y in range(height):
+                blend = y / height
+                sky[y, :, 0] = int(35 + 65 * blend)
+                sky[y, :, 1] = int(45 + 35 * blend)
+                sky[y, :, 2] = int(110 + 50 * blend)
+
+            img = Image.fromarray(sky)
+            draw = ImageDraw.Draw(img)
+
+            # Sun
+            sun_x = int(width * 0.78)
+            sun_y = int(height * 0.19)
+
+            draw.ellipse(
+                (sun_x-35, sun_y-35,
+                 sun_x+35, sun_y+35),
+                fill=(255, 220, 100)
+            )
+
+            # Clouds
+            for i in range(3):
+                cx = int(
+                    (width * (0.15 + i * 0.3)
+                     + t * 12) % (width + 100)
+                )
+                cy = int(height * (0.15 + i * 0.08))
+
+                draw.ellipse(
+                    (cx-35, cy-15, cx+35, cy+15),
+                    fill=(235, 235, 250)
+                )
+
+            # Town buildings
+            ground = int(height * 0.70)
+
+            building_colors = [
+                (105, 85, 170),
+                (80, 120, 180),
+                (150, 90, 145),
+                (85, 105, 155)
+            ]
+
+            for i in range(5):
+                bx = i * (width // 5)
+                bw = width // 5 - 5
+                bh = int(height * (0.19 + (i % 2) * 0.08))
+
+                draw.rectangle(
+                    (bx, ground-bh, bx+bw, ground),
+                    fill=building_colors[i % 4]
+                )
+
+                # Windows
+                for wy in range(ground-bh+15, ground-10, 30):
+                    draw.rectangle(
+                        (bx+12, wy, bx+25, wy+15),
+                        fill=(255, 220, 120)
+                    )
+
+            # Road and grass
+            draw.rectangle(
+                (0, ground, width, height),
+                fill=(45, 125, 75)
+            )
+
+            road_y = int(height * 0.83)
+
+            draw.rectangle(
+                (0, road_y, width, height),
+                fill=(55, 55, 70)
+            )
+
+            draw.line(
+                (0, road_y+35, width, road_y+35),
+                fill=(245, 220, 130),
+                width=4
+            )
+
+            # Moving character
+            center_x = int(
+                width * 0.5
+                + math.sin(t * 2) * width * 0.25
+            )
+
+            center_y = int(height * 0.72)
+            bounce = int(abs(math.sin(t * 7)) * 9)
+
+            head = 28
+            body_top = center_y - 65 + bounce
+
+            # Character shadow
+            draw.ellipse(
+                (center_x-32, center_y+30,
+                 center_x+32, center_y+43),
+                fill=(30, 55, 45)
+            )
+
+            # Legs
+            draw.line(
+                (center_x-10, center_y,
+                 center_x-18, center_y+32),
+                fill=(30, 30, 55),
+                width=10
+            )
+
+            draw.line(
+                (center_x+10, center_y,
+                 center_x+18, center_y+32),
+                fill=(30, 30, 55),
+                width=10
+            )
+
+            # Body
+            draw.rounded_rectangle(
+                (center_x-22, body_top,
+                 center_x+22, center_y+5),
+                radius=9,
+                fill=(random.choice([
+                    (240, 80, 90),
+                    (70, 150, 245),
+                    (120, 210, 130)
+                ])),
+            )
+
+            # Head
+            draw.ellipse(
+                (center_x-head, body_top-55,
+                 center_x+head, body_top+1),
+                fill=(255, 205, 165)
+            )
+
+            # Eyes
+            draw.ellipse(
+                (center_x-13, body_top-35,
+                 center_x-7, body_top-29),
+                fill=(20, 20, 20)
+            )
+
+            draw.ellipse(
+                (center_x+7, body_top-35,
+                 center_x+13, body_top-29),
+                fill=(20, 20, 20)
+            )
+
+            # Video title
+            try:
+                font = ImageFont.truetype(
+                    "DejaVuSans-Bold.ttf", 22
+                )
+            except OSError:
+                font = ImageFont.load_default()
+
+            title = prompt[:65]
+
+            draw.rounded_rectangle(
+                (15, 15, width-15, 85),
+                radius=12,
+                fill=(15, 15, 35)
+            )
+
+            draw.text(
+                (28, 35),
+                title,
+                font=font,
+                fill=(255, 255, 255)
+            )
+
+            # Style label
+            draw.text(
+                (20, height-35),
+                f"MOTIONIX | {style}",
+                font=font,
+                fill=(255, 255, 255)
+            )
+
+            writer.append_data(np.asarray(img))
+
+        writer.close()
+
+        with open(path, "rb") as f:
+            video_data = f.read()
+
+        return video_data
+
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+
 
 # ---------------- HOME ----------------
 
@@ -84,153 +287,122 @@ if page == "Home":
 
     st.header("Welcome to MOTIONIX")
 
-    st.markdown("""
-    ### Your creative tools
+    st.write("""
+    Create animated stories and short videos.
 
-    - 💡 AI story ideas
-    - ✍️ Story and screenplay creation
-    - 🎨 2D, 3D, Anime and Realistic styles
-    - 🎥 AI video generation connection
-    - 🎙️ Voice and sound planning
-    - 📱 TikTok, Reels and Shorts formats
+    - Story ideas
+    - Animated video creation
+    - Character movement
+    - Vertical social videos
+    - MP4 export
     """)
 
-    st.success("Your personal creative studio is ready.")
+    st.success("MOTIONIX video engine is ready to test.")
 
 # ---------------- STORY GENERATOR ----------------
 
 elif page == "Story Generator":
 
-    st.header("💡 AI Story Creator")
+    st.header("💡 Story Generator")
 
     genre = st.selectbox(
-        "Choose genre",
-        list(story_ideas.keys())
+        "Genre",
+        ["Comedy", "Drama", "Mystery", "Fantasy"]
     )
 
-    if st.button("🎲 Suggest a Story"):
-        st.session_state.idea = random.choice(story_ideas[genre])
+    ideas = {
+        "Comedy": [
+            "The Wrong Hero",
+            "The Unexpected Millionaire"
+        ],
+        "Drama": [
+            "The Last Promise",
+            "One More Chance"
+        ],
+        "Mystery": [
+            "The Secret Town",
+            "The Shadow in the Rain"
+        ],
+        "Fantasy": [
+            "The Last Dragon",
+            "The Hidden Kingdom"
+        ]
+    }
+
+    if st.button("Suggest Story"):
+        st.session_state.idea = random.choice(
+            ideas[genre]
+        )
 
     if "idea" in st.session_state:
         st.success(st.session_state.idea)
-
-    custom = st.text_area(
-        "Or write your own story idea",
-        placeholder="A student discovers a mysterious power..."
-    )
-
-    style = st.selectbox(
-        "Visual style",
-        ["3D Animation", "2D Animation", "Anime", "Realistic"]
-    )
-
-    tone = st.selectbox(
-        "Story tone",
-        ["Funny", "Emotional", "Suspenseful", "Inspirational", "Epic"]
-    )
-
-    duration = st.selectbox(
-        "Duration",
-        ["15 seconds", "30 seconds", "60 seconds", "3 minutes"]
-    )
-
-    if st.button("✨ Create Story Plan"):
-
-        title = custom.strip()
-
-        if not title:
-            title = st.session_state.get(
-                "idea", "The Unexpected Adventure"
-            )
-
-        screenplay = f"""
-MOTIONIX SCREENPLAY
-
-TITLE: {title}
-GENRE: {genre}
-STYLE: {style}
-TONE: {tone}
-DURATION: {duration}
-
-SCENE 1 — HOOK
-Open with a surprising visual moment that catches attention.
-
-SCENE 2 — INTRODUCTION
-Introduce the main character and their world.
-
-SCENE 3 — CONFLICT
-A major problem changes the character's plans.
-
-SCENE 4 — TWIST
-Reveal an unexpected discovery.
-
-SCENE 5 — ENDING
-Finish with an emotional, funny or memorable payoff.
-"""
-
-        st.session_state.screenplay = screenplay
-        st.text_area(
-            "Generated screenplay",
-            screenplay,
-            height=350
-        )
-
-        st.download_button(
-            "Download Screenplay",
-            screenplay,
-            file_name="motionix_screenplay.txt"
-        )
 
 # ---------------- VIDEO GENERATOR ----------------
 
 elif page == "Video Generator":
 
-    st.header("🎥 AI Video Generator")
+    st.header("🎥 MOTIONIX Video Generator")
 
     prompt = st.text_area(
-        "Describe the video you want",
-        placeholder="A cinematic anime scene of a hero discovering a hidden city..."
+        "Describe your video",
+        placeholder="A funny adventure in a colorful Roblox-inspired town..."
     )
 
-    col1, col2 = st.columns(2)
-
-    with col1:
-        video_style = st.selectbox(
-            "Video style",
-            ["Anime", "3D", "2D", "Realistic"]
-        )
-
-        ratio = st.selectbox(
-            "Aspect ratio",
-            ["9:16", "16:9", "1:1"]
-        )
-
-    with col2:
-        seconds = st.selectbox(
-            "Video duration",
-            [5, 10, 15]
-        )
-
-        quality = st.selectbox(
-            "Quality",
-            ["Standard", "High"]
-        )
-
-    st.info(
-        "The video model must be connected before this feature can render an MP4."
+    style = st.selectbox(
+        "Visual style",
+        ["2D Cartoon", "3D Inspired", "Anime Inspired"]
     )
 
-    if st.button("🚀 Generate AI Video"):
+    ratio = st.selectbox(
+        "Video format",
+        ["9:16", "16:9", "1:1"]
+    )
+
+    seconds = st.selectbox(
+        "Duration",
+        [5, 10, 15]
+    )
+
+    if st.button("🚀 Generate Video"):
 
         if not prompt.strip():
-            st.warning("Please describe your video first.")
+            st.warning("Please enter a video description.")
 
         else:
-            st.session_state.video_prompt = prompt
-            st.warning(
-                "No video-generation API is configured yet. "
-                "Next, connect a supported model to render this prompt."
-            )
+            progress = st.progress(0)
+            status = st.empty()
+
+            try:
+                status.write("Creating your animated video...")
+
+                video = make_video(
+                    prompt,
+                    style,
+                    ratio,
+                    seconds
+                )
+
+                st.session_state.generated_video = video
+                st.session_state.video_name = "motionix_video.mp4"
+
+                progress.progress(100)
+                status.success("Your video has been created!")
+
+            except Exception as e:
+                st.error(f"Video generation failed: {e}")
+
+    if "generated_video" in st.session_state:
+
+        st.subheader("Your Generated Video")
+
+        st.video(st.session_state.generated_video)
+
+        st.download_button(
+            "📥 Download MP4",
+            data=st.session_state.generated_video,
+            file_name="motionix_video.mp4",
+            mime="video/mp4"
+        )
 
 # ---------------- ANIMATION STUDIO ----------------
 
@@ -238,57 +410,15 @@ elif page == "Animation Studio":
 
     st.header("🎨 Animation Studio")
 
-    character = st.text_area(
-        "Describe your character",
-        placeholder="A young adventurer with a red jacket..."
+    st.write(
+        "The first engine currently creates "
+        "a moving cartoon character in a town."
     )
 
-    animation_style = st.selectbox(
-        "Animation type",
-        ["Anime", "3D Animation", "2D Cartoon", "Realistic"]
+    st.info(
+        "More character designs and animation styles "
+        "will be added in later versions."
     )
-
-    movement = st.selectbox(
-        "Movement",
-        [
-            "Walking",
-            "Running",
-            "Talking",
-            "Fighting choreography",
-            "Dancing",
-            "Flying"
-        ]
-    )
-
-    camera = st.selectbox(
-        "Camera",
-        [
-            "Close-up",
-            "Wide shot",
-            "Tracking shot",
-            "Cinematic angle"
-        ]
-    )
-
-    if st.button("Create Animation Prompt"):
-
-        animation_prompt = f"""
-Character: {character}
-Style: {animation_style}
-Movement: {movement}
-Camera: {camera}
-
-Create a visually consistent animated scene.
-Keep the character's appearance consistent.
-Use natural movement and cinematic composition.
-"""
-
-        st.code(animation_prompt)
-        st.download_button(
-            "Download Animation Prompt",
-            animation_prompt,
-            file_name="motionix_animation_prompt.txt"
-        )
 
 # ---------------- AUDIO STUDIO ----------------
 
@@ -296,37 +426,10 @@ elif page == "Audio Studio":
 
     st.header("🎙️ Audio Studio")
 
-    dialogue = st.text_area(
-        "Write dialogue or narration"
+    st.info(
+        "Voice generation, dialogue and music "
+        "will be added in a later version."
     )
-
-    voice = st.selectbox(
-        "Voice style",
-        ["Natural", "Deep", "Energetic", "Narrator"]
-    )
-
-    language = st.selectbox(
-        "Language",
-        ["English", "Filipino", "Bisaya", "Taglish"]
-    )
-
-    music = st.selectbox(
-        "Background music mood",
-        ["Epic", "Funny", "Emotional", "Suspenseful", "Calm"]
-    )
-
-    if st.button("Prepare Audio Plan"):
-
-        st.success("Audio production plan created.")
-
-        st.write("Voice:", voice)
-        st.write("Language:", language)
-        st.write("Music:", music)
-        st.write("Dialogue:", dialogue)
-
-        st.caption(
-            "Audio playback and voice generation require a connected audio engine."
-        )
 
 # ---------------- EXPORT ----------------
 
@@ -334,23 +437,21 @@ elif page == "Export":
 
     st.header("📥 Export Studio")
 
-    st.write("Your finished videos will appear here once the video engine is connected.")
+    if "generated_video" in st.session_state:
 
-    st.info(
-        "Supported target formats: MP4, vertical 9:16, landscape 16:9 and square 1:1."
-    )
+        st.video(st.session_state.generated_video)
 
-    if "screenplay" in st.session_state:
         st.download_button(
-            "Download Latest Screenplay",
-            st.session_state.screenplay,
-            file_name="motionix_screenplay.txt"
+            "Download MP4",
+            st.session_state.generated_video,
+            file_name="motionix_video.mp4",
+            mime="video/mp4"
         )
+
+    else:
+        st.info("Generate a video first.")
 
 # ---------------- FOOTER ----------------
 
 st.divider()
-
-st.caption(
-    "MOTIONIX AI Studio | Personal Creative Project"
-)
+st.caption("MOTIONIX AI Studio | Video Engine Prototype")
